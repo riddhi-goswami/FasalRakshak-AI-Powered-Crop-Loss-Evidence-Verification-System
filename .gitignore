@@ -1,0 +1,28 @@
+# Virtual Environments
+venv/
+.venv/
+env/
+
+# Environment Variables
+.env
+.env.local
+
+# Documentation Source Files
+IMP Doc/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+
+# Storage & Upload Artifacts
+uploads/
+scratch/
+extracted_blueprint.txt
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
