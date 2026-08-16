@@ -1,0 +1,162 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiService, LossReportOut } from "@/lib/api";
+import { ArrowLeft, Clock, CheckCircle2, XCircle, AlertCircle, Cpu, Calendar } from "lucide-react";
+import Link from "next/link";
+
+export default function FarmerClaimsPage() {
+  const [hasToken, setHasToken] = useState(false);
+
+  useEffect(() => {
+    setHasToken(!!localStorage.getItem("access_token"));
+  }, []);
+
+  const { data: claims, isLoading, isError, error } = useQuery({
+    queryKey: ["farmer-claims"],
+    queryFn: () => apiService.getMyReports(),
+    retry: false,
+    enabled: hasToken,
+  });
+
+  return (
+    <main className="min-h-screen bg-background flex flex-col w-full md:max-w-7xl mx-auto border-x border-border shadow-2xl relative">
+      <header className="p-4 border-b border-border bg-card/80 backdrop-blur-md sticky top-0 z-10 flex justify-between items-center">
+        <div className="flex items-center gap-3">
+          <Link href="/farmer" className="text-zinc-400 hover:text-white transition-colors">
+            <ArrowLeft size={20} />
+          </Link>
+          <h1 className="font-display font-semibold text-lg text-primary">My Claims</h1>
+        </div>
+      </header>
+
+      <div className="flex-1 p-6 flex flex-col gap-4 overflow-y-auto">
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center flex-1 space-y-4">
+            <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+            <p className="text-zinc-400">Loading claims...</p>
+          </div>
+        ) : isError ? (
+          <div className="flex flex-col items-center justify-center flex-1 text-center">
+            <AlertCircle className="text-red-500 mb-4" size={48} />
+            <p className="text-white font-medium">Failed to load claims</p>
+            <p className="text-red-400 text-sm mt-2">{(error as any)?.message || "Authentication or network error"}</p>
+          </div>
+        ) : claims && claims.length > 0 ? (
+          claims.map((claim) => (
+            <ClaimCard key={claim.id} claim={claim} />
+          ))
+        ) : (
+          <div className="flex flex-col items-center justify-center flex-1 text-center">
+            <AlertCircle className="text-zinc-600 mb-4" size={48} />
+            <p className="text-white font-medium">No Claims Found</p>
+            <p className="text-zinc-400 text-sm mt-2">You haven't submitted any crop loss reports yet.</p>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function ClaimCard({ claim }: { claim: LossReportOut }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const getStatusDetails = (status: string) => {
+    switch (status) {
+      case "verified":
+        return { icon: CheckCircle2, color: "text-emerald-500", text: "Approved", bg: "bg-emerald-500/10" };
+      case "rejected":
+        return { icon: XCircle, color: "text-red-500", text: "Rejected", bg: "bg-red-500/10" };
+      case "more_info_required":
+        return { icon: AlertCircle, color: "text-amber-500", text: "Action Needed", bg: "bg-amber-500/10" };
+      default:
+        return { icon: Clock, color: "text-blue-400", text: "Under Review", bg: "bg-blue-400/10" };
+    }
+  };
+
+  const StatusIcon = getStatusDetails(claim.status).icon;
+  const statusColor = getStatusDetails(claim.status).color;
+  const statusBg = getStatusDetails(claim.status).bg;
+
+  return (
+    <div className="bg-zinc-900 border border-border rounded-xl overflow-hidden transition-all duration-300">
+      <div 
+        className="p-4 cursor-pointer hover:bg-zinc-800/50 flex justify-between items-start"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <div>
+          <h3 className="font-semibold text-white">{claim.crop_type} Loss</h3>
+          <p className="text-xs text-zinc-400 flex items-center gap-1 mt-1">
+            <Calendar size={12} /> {new Date(claim.incident_time).toLocaleDateString()}
+          </p>
+        </div>
+        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusBg} ${statusColor}`}>
+          <StatusIcon size={14} />
+          {getStatusDetails(claim.status).text}
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="p-4 border-t border-border/50 bg-zinc-950/50">
+          <div className="relative pl-6 space-y-6 before:absolute before:inset-y-0 before:left-[11px] before:w-[2px] before:bg-zinc-800">
+            
+            {/* Step 1: Submission */}
+            <div className="relative">
+              <div className="absolute -left-6 top-1 w-6 h-6 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center">
+                <div className="w-2 h-2 rounded-full bg-primary" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-white">Claim Submitted</p>
+                <p className="text-xs text-zinc-400 mt-0.5">{new Date(claim.incident_time).toLocaleString()}</p>
+                <p className="text-xs text-zinc-500 mt-1">Reason: {claim.incident_type}</p>
+              </div>
+            </div>
+
+            {/* Step 2: AI Verification */}
+            <div className="relative">
+              <div className={`absolute -left-6 top-1 w-6 h-6 rounded-full border-2 flex items-center justify-center bg-card ${claim.ai_assessment ? 'border-primary' : 'border-zinc-700'}`}>
+                <Cpu size={12} className={claim.ai_assessment ? 'text-primary' : 'text-zinc-600'} />
+              </div>
+              <div>
+                <p className={`text-sm font-medium ${claim.ai_assessment ? 'text-white' : 'text-zinc-500'}`}>AI Analysis</p>
+                {claim.ai_assessment ? (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs text-emerald-400">Analysis Complete</p>
+                    <p className="text-xs text-zinc-400">Confidence Score: <span className="text-white">{claim.confidence_score}%</span></p>
+                    <p className="text-xs text-zinc-400">Damage Detected: <span className="text-white">{claim.ai_assessment.damage_percentage}%</span></p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-600 mt-0.5">Pending system analysis...</p>
+                )}
+              </div>
+            </div>
+
+            {/* Step 3: Official Decision */}
+            <div className="relative">
+              <div className={`absolute -left-6 top-1 w-6 h-6 rounded-full border-2 flex items-center justify-center bg-card ${claim.status !== 'under_review' ? 'border-primary' : 'border-zinc-700'}`}>
+                {claim.status !== 'under_review' ? (
+                  <StatusIcon size={12} className={statusColor} />
+                ) : (
+                  <Clock size={12} className="text-zinc-600" />
+                )}
+              </div>
+              <div>
+                <p className={`text-sm font-medium ${claim.status !== 'under_review' ? 'text-white' : 'text-zinc-500'}`}>Official Verification</p>
+                {claim.status !== 'under_review' ? (
+                  <>
+                    <p className={`text-xs mt-1 ${statusColor}`}>{getStatusDetails(claim.status).text}</p>
+                    {/* Add remarks if they exist, but we assume they might not for this demo unless specified */}
+                  </>
+                ) : (
+                  <p className="text-xs text-zinc-600 mt-0.5">Awaiting official review</p>
+                )}
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -8,27 +8,27 @@
 ---
 
 ## Phase 2: Backend API & AI Engine
-- [ ] Initialize Python FastAPI project structure (`app/`, `api/`, `models/`, `services/`, `workers/`).
-- [ ] Set up PostgreSQL DB connection & SQLAlchemy async models.
-- [ ] Implement Authentication & User management (Farmer / Official roles).
-- [ ] Build Computer Vision Pipeline (Crop classification, damage percentage, blur/quality score, pHash generation).
-- [ ] Build Weather Correlation Service (Open-Meteo API integration).
-- [ ] Build Anomaly & Fraud Detection Engine (Duplicate image search, location validation).
+- [x] Initialize Python FastAPI project structure (`app/`, `api/`, `models/`, `services/`, `workers/`).
+- [x] Set up PostgreSQL DB connection & SQLAlchemy async models.
+- [x] Implement Authentication & User management (Farmer / Official roles).
+- [x] Build Computer Vision Pipeline (Crop classification, damage percentage, blur/quality score, pHash generation).
+- [x] Build Weather Correlation Service (Open-Meteo API integration).
+- [x] Build Anomaly & Fraud Detection Engine (Duplicate image search, location validation).
 
 ---
 
 ## Phase 3: Unified Web Application (Frontend)
-- [ ] Initialize Next.js 14 Web Application with TypeScript & Tailwind CSS.
-- [ ] Create shared design system & high-contrast, premium dark UI theme.
-- [ ] Implement **Farmer Mobile View (PWA)**:
-  - Farm selector & loss report wizard.
-  - Guided camera capture with live GPS geotagging.
-  - Offline queue management with IndexedDB / Service Workers.
-  - Case status timeline.
-- [ ] Implement **Official Verification Dashboard**:
-  - Interactive Map view (MapLibre GL JS) showing regional claim heatmaps.
-  - Evidence Intelligence drawer (Quality, CV output, Weather chart, Fraud flags).
-  - Status transition modal (Approve / Reject / Request Inspection) with audit log.
+- [x] Initialize Next.js 14 Web Application with TypeScript & Tailwind CSS.
+- [x] Create shared design system & high-contrast, premium dark UI theme.
+- [x] Implement **Farmer Mobile View (PWA)**:
+  - [x] Farm selector & loss report wizard.
+  - [x] Guided camera capture with live GPS geotagging.
+  - [x] Offline queue management with IndexedDB / Service Workers.
+  - [x] Case status timeline.
+- [x] Implement **Official Verification Dashboard**:
+  - [x] Interactive Map view (MapLibre GL JS) showing regional claim heatmaps.
+  - [x] Evidence Intelligence drawer (Quality, CV output, Weather chart, Fraud flags).
+  - [x] Status transition modal (Approve / Reject / Request Inspection) with audit log.
 
 ---
 

@@ -1,0 +1,17 @@
+{
+  "name": "FasalRakshak PWA",
+  "short_name": "FasalRakshak",
+  "description": "AI-Powered Crop Loss Evidence Verification System",
+  "start_url": "/farmer",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/window.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

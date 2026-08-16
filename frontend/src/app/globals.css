@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  /* High-contrast premium dark theme per UI_UX_SPECIFICATION.md */
+  --background: #020617; /* Dark Slate */
+  --foreground: #f8fafc;
+  
+  --card: #0f172a; /* Slightly lighter slate */
+  --card-foreground: #f8fafc;
+  
+  --primary: #10b981; /* Emerald primary accents */
+  --primary-foreground: #022c22;
+  
+  --secondary: #14b8a6; /* Teal secondary highlights */
+  --secondary-foreground: #042f2e;
+  
+  --accent: #1e293b;
+  --accent-foreground: #f8fafc;
+  
+  --warning: #f59e0b; /* Amber warning signals */
+  --warning-foreground: #451a03;
+  
+  --destructive: #f43f5e; /* Rose critical alert indicators */
+  --destructive-foreground: #fff1f2;
+  
+  --border: #1e293b; /* subtle borders (border-slate-800) */
+  --input: #0f172a;
+  --ring: #10b981;
+  
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    /* Subtle mesh/noise overlay could be added here, but avoiding cliche textures per guidelines */
+  }
+}
+
+@layer utilities {
+  .glass {
+    @apply bg-card/40 backdrop-blur-xl border border-white/10 shadow-2xl;
+  }
+  .glass-panel {
+    @apply bg-black/60 backdrop-blur-2xl border border-white/5;
+  }
+}
