@@ -17,7 +17,7 @@ export default function FarmerPortal() {
 
   // Form State
   const [cropType, setCropType] = useState("Wheat");
-  const [incidentType, setIncidentType] = useState("Inundation / Flood");
+  const [incidentType, setIncidentType] = useState("Flood");
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [geocodeData, setGeocodeData] = useState<{ village: string; district: string; state: string } | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -273,10 +273,14 @@ export default function FarmerPortal() {
                 onChange={(e) => setIncidentType(e.target.value)}
                 className="w-full bg-input border border-border rounded-xl p-4 text-white appearance-none outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
               >
-                <option value="Inundation / Flood">Inundation / Flood</option>
-                <option value="Unseasonal Heavy Rainfall">Unseasonal Heavy Rainfall</option>
-                <option value="Hailstorm">Hailstorm</option>
+                <option value="Flood">Flood</option>
+                <option value="Drought">Drought</option>
                 <option value="Pest Outbreak">Pest Outbreak</option>
+                <option value="Hail">Hail</option>
+                <option value="Fire">Fire</option>
+                <option value="Frost">Frost</option>
+                <option value="Cyclone">Cyclone</option>
+                <option value="Landslide">Landslide</option>
               </select>
             </div>
             

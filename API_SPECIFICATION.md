@@ -24,7 +24,7 @@
       "state": "Haryana",
       "crop_type": "Wheat",
       "incident_type": "Inundation / Flood",
-      "status": "under_review",
+      "status": "under_review", // Possible values: 'submitted', 'under_review', 'auto_approved', 'auto_rejected', 'verified', 'rejected', 'more_info_required'
       "priority": "high",
       "confidence_score": 88.5,
       "location": { "lat": 29.6857, "lng": 76.9905 },
@@ -71,7 +71,7 @@
 ---
 
 ### 3. `PATCH /api/reports/{report_id}/status`
-* **Description**: Official action to approve, reject, or request details.
+* **Description**: Official action to approve, reject, or request details. (Officials can override prior AI `auto_approved` or `auto_rejected` decisions).
 * **Form Fields**:
   - `status` (string: `verified` | `rejected` | `more_info_required`)
   - `remarks` (string)

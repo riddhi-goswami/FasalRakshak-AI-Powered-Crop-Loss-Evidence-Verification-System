@@ -14,6 +14,7 @@
 - [x] Build Computer Vision Pipeline (Crop classification, damage percentage, blur/quality score, pHash generation).
 - [x] Build Weather Correlation Service (Open-Meteo API integration).
 - [x] Build Anomaly & Fraud Detection Engine (Duplicate image search, location validation).
+- [x] Implement AI Auto-Judgment Engine (auto-approving/rejecting extreme confidence claims).
 
 ---
 

@@ -2,6 +2,7 @@
 Loss Report endpoints — exactly per API_SPECIFICATION.md + ERROR_HANDLING.md.
 
 GET  /api/reports                     — Official inbox (official | admin)
+GET  /api/reports/geo-summary         — GIS cluster summary for the map (official | admin)
 POST /api/reports/submit              — Farmer submits a new loss report (farmer)
 PATCH /api/reports/{report_id}/status — Official updates claim status (official | admin)
 """
@@ -13,7 +14,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,6 +28,7 @@ from app.models.farm import Farm
 from app.models.loss_report import LossReport
 from app.models.user import User
 from app.schemas.common import StandardResponse
+from app.schemas.geo import GeoCluster, WeatherSummary
 from app.schemas.report import (
     AIAssessmentOut,
     AnomalyFlagOut,
@@ -40,6 +42,22 @@ from app.workers.consumer import publish_ai_event
 router = APIRouter(prefix="/reports", tags=["Loss Reports"])
 
 VALID_STATUSES = {"verified", "rejected", "more_info_required", "under_review"}
+
+# Canonical incident types — must match the farmer dropdown and GIS map legend exactly.
+# CV model coverage: Flood/Pest are partially covered; Drought/Hail/Fire/Frost/Cyclone/Landslide
+# are not explicitly modelled — the CV pipeline runs on pixels only and ignores incident_type.
+# See ai_pipeline.py for the cv_mismatch_warning anomaly flag.
+VALID_INCIDENT_TYPES = {
+    "Flood",
+    "Drought",
+    "Pest Outbreak",
+    "Hail",
+    "Fire",
+    "Frost",
+    "Cyclone",
+    "Landslide",
+}
+
 
 
 def _build_report_out(report: LossReport, farmer: User, farm: Farm, crop: Crop) -> LossReportOut:
@@ -109,6 +127,110 @@ def _build_report_out(report: LossReport, farmer: User, farm: Farm, crop: Crop) 
         evidence_image_url=image_url,
         ai_assessment=ai_out,
     )
+
+
+@router.get("/geo-summary", response_model=StandardResponse[list[GeoCluster]])
+async def get_geo_summary(
+    _current_user: User = Depends(require_role("official", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    GET /api/reports/geo-summary — Aggregated GIS cluster data for the map view.
+
+    Groups loss_reports by (farm.district, farm.village), computes:
+      - PostGIS centroid of all report locations in the cluster
+      - Dominant incident_type (mode)
+      - Average AI confidence score
+      - Average rainfall_mm, anomaly_score from weather_events
+    Returns real weather data — never placeholders.
+    """
+    sql = text("""
+        WITH cluster_base AS (
+            SELECT
+                f.district,
+                f.village,
+                COUNT(lr.id)                                          AS report_count,
+                AVG(lr.confidence_score)                              AS avg_confidence,
+                ST_Y(ST_AsText(ST_Centroid(ST_Collect(lr.location)))::geometry) AS centroid_lat,
+                ST_X(ST_AsText(ST_Centroid(ST_Collect(lr.location)))::geometry) AS centroid_lng,
+                AVG(we.rainfall_mm)                                   AS avg_rainfall,
+                AVG(we.max_temperature)                               AS avg_temperature,
+                AVG(we.wind_speed_kmh)                                AS avg_wind,
+                AVG(we.anomaly_score)                                 AS avg_anomaly,
+                -- Pick the most recent event_type as representative
+                (SELECT we2.event_type
+                 FROM weather_events we2
+                 JOIN loss_reports lr2 ON we2.loss_report_id = lr2.id
+                 JOIN farms f2 ON lr2.farm_id = f2.id
+                 WHERE f2.district = f.district AND f2.village = f.village
+                 ORDER BY we2.id DESC LIMIT 1
+                ) AS event_type,
+                -- Dominant incident_type by count
+                (SELECT lr3.incident_type
+                 FROM loss_reports lr3
+                 JOIN farms f3 ON lr3.farm_id = f3.id
+                 WHERE f3.district = f.district AND f3.village = f.village
+                 GROUP BY lr3.incident_type
+                 ORDER BY COUNT(*) DESC LIMIT 1
+                ) AS dominant_incident_type
+            FROM loss_reports lr
+            JOIN farms f ON lr.farm_id = f.id
+            LEFT JOIN weather_events we ON we.loss_report_id = lr.id
+            GROUP BY f.district, f.village
+        )
+        SELECT *
+        FROM cluster_base
+        ORDER BY report_count DESC
+    """)
+
+    result = await db.execute(sql)
+    rows = result.mappings().all()
+
+    clusters: list[GeoCluster] = []
+    for row in rows:
+        rainfall = float(row["avg_rainfall"]) if row["avg_rainfall"] is not None else None
+        anomaly  = float(row["avg_anomaly"])  if row["avg_anomaly"]  is not None else None
+
+        # Build human-readable weather causality narrative from real data
+        if rainfall is not None and anomaly is not None:
+            if anomaly >= 70 and rainfall >= 50:
+                narrative = (
+                    f"Matches heavy rainfall event: {rainfall:.1f}mm recorded — "
+                    "strong weather causality confirmed."
+                )
+            elif anomaly >= 40:
+                narrative = (
+                    f"Moderate weather anomaly detected ({anomaly:.0f}% correlation) — "
+                    "possible causality. Manual cross-check recommended."
+                )
+            else:
+                narrative = (
+                    f"No significant weather anomaly found (score: {anomaly:.0f}%) — "
+                    "flag for manual field inspection."
+                )
+        else:
+            narrative = "Weather data pending AI processing for this cluster."
+
+        clusters.append(GeoCluster(
+            cluster_id=f"{row['district']}::{row['village']}",
+            district=row["district"],
+            village=row["village"],
+            lat=float(row["centroid_lat"]),
+            lng=float(row["centroid_lng"]),
+            report_count=int(row["report_count"]),
+            dominant_incident_type=row["dominant_incident_type"] or "Unknown",
+            avg_confidence_score=round(float(row["avg_confidence"]), 1),
+            weather=WeatherSummary(
+                rainfall_mm=rainfall,
+                max_temperature=float(row["avg_temperature"]) if row["avg_temperature"] is not None else None,
+                wind_speed_kmh=float(row["avg_wind"]) if row["avg_wind"] is not None else None,
+                anomaly_score=anomaly,
+                event_type=row["event_type"],
+                correlation_narrative=narrative,
+            ),
+        ))
+
+    return StandardResponse(status="success", data=clusters)
 
 
 @router.get("", response_model=StandardResponse[list[LossReportOut]])
@@ -189,6 +311,16 @@ async def submit_loss_report(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Evidence file must be JPEG, PNG, or WebP.",
+        )
+
+    # ── Validate incident_type against canonical whitelist ───────────────────
+    if incident_type not in VALID_INCIDENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Invalid incident_type '{incident_type}'. "
+                f"Must be one of: {sorted(VALID_INCIDENT_TYPES)}"
+            ),
         )
 
     # ── Resolve or create Farm for this farmer ───────────────────────────────

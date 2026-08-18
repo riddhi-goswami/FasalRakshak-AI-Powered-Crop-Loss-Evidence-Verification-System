@@ -16,13 +16,23 @@ import httpx
 from app.config import settings
 
 # ── Per-incident-type thresholds that indicate a weather event is consistent
-# with the reported loss cause.
+# with the reported loss cause.  The 8 canonical types match the farmer dropdown
+# and GIS Map legend.  Legacy labels are kept as aliases for backward compat.
 _THRESHOLDS: dict[str, dict[str, float]] = {
+    # ── Canonical 8 ──
+    "Flood":                       {"rainfall_mm": 20.0, "wind_speed_kmh": 0.0},
+    "Drought":                     {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},   # inverted (low rain = high score)
+    "Pest Outbreak":               {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},
+    "Hail":                        {"rainfall_mm": 5.0,  "wind_speed_kmh": 40.0},
+    "Fire":                        {"rainfall_mm": 0.0,  "wind_speed_kmh": 10.0},  # high temp focus
+    "Frost":                       {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},   # inverted (low temp = high score)
+    "Cyclone":                     {"rainfall_mm": 30.0, "wind_speed_kmh": 60.0},
+    "Landslide":                   {"rainfall_mm": 25.0, "wind_speed_kmh": 0.0},
+    # ── Legacy aliases (existing reports still match) ──
     "Inundation / Flood":          {"rainfall_mm": 20.0, "wind_speed_kmh": 0.0},
     "Unseasonal Heavy Rainfall":   {"rainfall_mm": 15.0, "wind_speed_kmh": 0.0},
     "Hailstorm":                   {"rainfall_mm": 5.0,  "wind_speed_kmh": 40.0},
-    "Drought / Water Stress":      {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},  # low rainfall
-    "Pest Outbreak":               {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},
+    "Drought / Water Stress":      {"rainfall_mm": 0.0,  "wind_speed_kmh": 0.0},
     "default":                     {"rainfall_mm": 5.0,  "wind_speed_kmh": 15.0},
 }
 
@@ -49,6 +59,8 @@ def _derive_event_type(rainfall: float, wind: float, temp: float) -> str:
         return "Hailstorm / Storm"
     if rainfall < 1 and temp > 38:
         return "Drought / Heat Stress"
+    if temp < 2:
+        return "Frost / Cold Snap"
     return "Normal / Mild"
 
 
@@ -69,6 +81,17 @@ def _compute_anomaly_score(
         rain_score = max(0.0, 100.0 - (rainfall / 5.0) * 100.0)
         wind_score = 50.0  # irrelevant for drought
         return round(min(100.0, (rain_score * 0.8) + (wind_score * 0.2)), 2)
+
+    # Frost is inverse — low temperature should score high
+    if "Frost" in incident_type:
+        temp_score = max(0.0, 100.0 - ((temp - (-5.0)) / 10.0) * 100.0)
+        return round(min(100.0, max(0.0, temp_score)), 2)
+
+    # Fire — high temp + low rainfall = high score
+    if "Fire" in incident_type:
+        temp_score = min(100.0, max(0.0, (temp - 30.0) / 15.0 * 100.0))
+        rain_penalty = min(50.0, rainfall * 5.0)  # rain reduces fire risk
+        return round(min(100.0, max(0.0, temp_score - rain_penalty)), 2)
 
     rain_thresh = thresholds["rainfall_mm"]
     wind_thresh = thresholds["wind_speed_kmh"]

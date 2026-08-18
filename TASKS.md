@@ -13,6 +13,7 @@
 - [x] Implement Perceptual Image Hashing (`pHash`) for duplicate audit.
 - [x] Implement Open-Meteo weather API correlation engine.
 - [x] Implement composite AI confidence scoring engine.
+- [x] Implement AI auto-judgment (auto_approved/auto_rejected) based on score thresholds.
 
 ---
 

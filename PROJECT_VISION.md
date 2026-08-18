@@ -3,7 +3,7 @@
 ## 1. Executive Summary
 FasalRakshak is an AI-powered crop loss evidence collection, correlation, and verification platform designed for Smart India Hackathon (SIH) 2026. The system bridges the critical gap between smallholder farmers reporting crop damage under insurance schemes (like PMFBY) and insurance claim inspectors verifying those losses.
 
-Rather than replacing government or insurance infrastructure, **FasalRakshak serves as an intelligent verification & evidence processing layer**.
+Rather than replacing government or insurance infrastructure, **FasalRakshak serves as an intelligent verification & evidence processing layer**. It leverages AI to auto-judge routine/extreme cases (auto-approving or auto-rejecting claims with very high or very low confidence) while escalating ambiguous claims to officials for manual review. This accelerates verification without making final payment/disbursement actions.
 
 ---
 

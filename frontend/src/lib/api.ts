@@ -41,6 +41,27 @@ export interface LossReportOut {
   ai_assessment: AIAssessmentOut | null;
 }
 
+export interface WeatherSummary {
+  rainfall_mm: number | null;
+  max_temperature: number | null;
+  wind_speed_kmh: number | null;
+  anomaly_score: number | null;
+  event_type: string | null;
+  correlation_narrative: string;
+}
+
+export interface GeoCluster {
+  cluster_id: string;
+  district: string;
+  village: string;
+  lat: number;
+  lng: number;
+  report_count: number;
+  dominant_incident_type: string;
+  avg_confidence_score: number;
+  weather: WeatherSummary;
+}
+
 export interface StandardResponse<T> {
   status: "success" | "error";
   message?: string;
@@ -86,6 +107,11 @@ export const apiService = {
   // Official Dashboard
   getReports: async () => {
     const res = await api.get<StandardResponse<LossReportOut[]>>("/reports");
+    return res.data.data;
+  },
+
+  getGeoSummary: async () => {
+    const res = await api.get<StandardResponse<GeoCluster[]>>("/reports/geo-summary");
     return res.data.data;
   },
 

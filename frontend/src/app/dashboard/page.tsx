@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Search, Map as MapIcon, List, CheckCircle2, XCircle, AlertTriangle, CloudRain, Fingerprint, Activity, Clock, Loader2, MapPin } from "lucide-react";
+import { Search, Map as MapIcon, List, CheckCircle2, XCircle, AlertTriangle, CloudRain, Fingerprint, Activity, Clock, Loader2, MapPin, Layers } from "lucide-react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, apiService, LossReportOut } from "@/lib/api";
+import { api, apiService, LossReportOut, GeoCluster } from "@/lib/api";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -78,6 +78,15 @@ export default function OfficialDashboard() {
     queryFn: () => apiService.getReports(),
     retry: false,
     enabled: authReady,
+  });
+
+  // Fetch GIS cluster summary — independent query, powers the map tab
+  const { data: geoClusters } = useQuery({
+    queryKey: ["geo-summary"],
+    queryFn: () => apiService.getGeoSummary(),
+    retry: false,
+    enabled: authReady,
+    refetchInterval: 30_000,  // refresh every 30s so new reports appear
   });
 
   // Update Status Mutation
@@ -184,7 +193,7 @@ export default function OfficialDashboard() {
       <main className="flex-1 relative flex bg-zinc-950">
         
         {activeTab === "map" && (
-          <MapComponent reports={reports || []} onSelectReport={setSelectedReportId} />
+          <ClusteredMapComponent clusters={geoClusters || []} />
         )}
 
         {/* EVIDENCE INTELLIGENCE DRAWER */}
@@ -319,66 +328,271 @@ export default function OfficialDashboard() {
   );
 }
 
-function MapComponent({ reports, onSelectReport }: { reports: LossReportOut[], onSelectReport: (id: string) => void }) {
-  const mapContainer = useRef<HTMLDivElement>(null);
-  const map = useRef<maplibregl.Map | null>(null);
-  const markers = useRef<{ [key: string]: maplibregl.Marker }>({});
+// ── Incident type → colour mapping (used for circle fill + legend) ────────────
+const INCIDENT_COLORS: Record<string, string> = {
+  "Flood":         "#3b82f6",
+  "Inundation":    "#3b82f6",
+  "Drought":       "#f59e0b",
+  "Pest Outbreak": "#10b981",
+  "Hail":          "#a78bfa",
+  "Fire":          "#ef4444",
+  "Frost":         "#67e8f9",
+  "Cyclone":       "#f97316",
+  "Landslide":     "#92400e",
+  "Unknown":       "#94a3b8",
+};
 
+function getIncidentColor(incident: string): string {
+  for (const [key, color] of Object.entries(INCIDENT_COLORS)) {
+    if (incident.toLowerCase().includes(key.toLowerCase())) return color;
+  }
+  return "#94a3b8";
+}
+
+// Logarithmic-ish radius: 1 report → 14px, 5 → 24px, 20 → 40px, 100+ → 58px
+function clusterRadius(count: number): number {
+  return Math.min(14 + Math.log2(count + 1) * 9, 58);
+}
+
+// Inline raster style — no remote JSON download needed, works on any network
+const DARK_RASTER_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    "carto-dark": {
+      type: "raster",
+      tiles: [
+        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+      ],
+      tileSize: 256,
+      attribution: "&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/'>CARTO</a>",
+    },
+  },
+  layers: [
+    {
+      id: "carto-dark-layer",
+      type: "raster",
+      source: "carto-dark",
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
+};
+
+function ClusteredMapComponent({ clusters }: { clusters: GeoCluster[] }) {
+  const mapContainer = useRef<HTMLDivElement>(null);
+  const map          = useRef<maplibregl.Map | null>(null);
+  const markersRef   = useRef<maplibregl.Marker[]>([]);
+
+  // ── Init map once ────────────────────────────────────────────────────────
   useEffect(() => {
     if (map.current || !mapContainer.current) return;
-    
+
     map.current = new maplibregl.Map({
       container: mapContainer.current,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: 'raster',
-            tiles: ['https://a.tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            attribution: '&copy; OpenStreetMap Contributors',
-          }
-        },
-        layers: [
-          {
-            id: 'osm',
-            type: 'raster',
-            source: 'osm',
-            minzoom: 0,
-            maxzoom: 19
-          }
-        ]
-      },
-      center: [76.9905, 29.6857], // Karnal, India
-      zoom: 6
+      style: DARK_RASTER_STYLE,
+      center: [78.9629, 22.5937], // Centre of India
+      zoom: 4.5,
     });
+    map.current.addControl(new maplibregl.NavigationControl(), "bottom-right");
   }, []);
 
+  // ── Rebuild markers whenever clusters change ──────────────────────────────
   useEffect(() => {
-    if (!map.current || !reports) return;
-    
-    // Clear old markers
-    Object.values(markers.current).forEach(m => m.remove());
-    markers.current = {};
+    const m = map.current;
+    if (!m) return;
 
-    reports.forEach(r => {
-      const el = document.createElement('div');
-      el.className = 'w-4 h-4 rounded-full bg-primary border-2 border-white shadow cursor-pointer relative group';
-      
-      const tooltip = document.createElement('div');
-      tooltip.className = 'absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none';
-      tooltip.innerText = `${r.farmer_name} - ${r.crop_type}`;
-      el.appendChild(tooltip);
+    // Clear previous markers
+    markersRef.current.forEach(mk => mk.remove());
+    markersRef.current = [];
 
-      el.onclick = () => onSelectReport(r.id);
+    if (clusters.length === 0) return;
 
-      const m = new maplibregl.Marker(el)
-        .setLngLat([r.location.lng, r.location.lat])
-        .addTo(map.current!);
-      
-      markers.current[r.id] = m;
-    });
-  }, [reports, onSelectReport]);
+    const renderMarkers = () => {
+      clusters.forEach(cluster => {
+        const color  = getIncidentColor(cluster.dominant_incident_type);
+        const radius = clusterRadius(cluster.report_count);   // px
+        const size   = radius * 2;
 
-  return <div ref={mapContainer} className="absolute inset-0 z-0" />;
+        // Cluster circle element — colored, sized, count label inside
+        const el = document.createElement("div");
+        el.style.cssText = [
+          `width:${size}px`,
+          `height:${size}px`,
+          "border-radius:50%",
+          `background:${color}`,
+          "opacity:0.88",
+          "border:2.5px solid rgba(255,255,255,0.45)",
+          "display:flex",
+          "align-items:center",
+          "justify-content:center",
+          "cursor:pointer",
+          `box-shadow:0 0 0 5px ${color}30,0 4px 12px rgba(0,0,0,0.5)`,
+          `font-size:${Math.max(10, Math.round(radius * 0.42))}px`,
+          "font-weight:700",
+          "color:#fff",
+          "font-family:Inter,system-ui,sans-serif",
+          "text-shadow:0 1px 3px rgba(0,0,0,0.6)",
+          "user-select:none",
+          "transition:transform 0.15s ease,box-shadow 0.15s ease",
+        ].join(";");
+        el.textContent = String(cluster.report_count);
+
+        el.addEventListener("mouseenter", () => {
+          el.style.transform = "scale(1.12)";
+        });
+        el.addEventListener("mouseleave", () => {
+          el.style.transform = "scale(1)";
+        });
+
+        // Build popup HTML from cluster object directly
+        const popupProps = {
+          village:                cluster.village,
+          district:               cluster.district,
+          report_count:           cluster.report_count,
+          dominant_incident_type: cluster.dominant_incident_type,
+          avg_confidence_score:   cluster.avg_confidence_score,
+          color,
+          rainfall_mm:            cluster.weather.rainfall_mm,
+          max_temperature:        cluster.weather.max_temperature,
+          wind_speed_kmh:         cluster.weather.wind_speed_kmh,
+          anomaly_score:          cluster.weather.anomaly_score,
+          correlation_narrative:  cluster.weather.correlation_narrative,
+        };
+
+        const popup = new maplibregl.Popup({
+          closeButton:  true,
+          closeOnClick: false,
+          className:    "fasal-popup",
+          maxWidth:     "340px",
+          offset:       radius + 4,
+        }).setHTML(buildPopupHTML(popupProps));
+
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([cluster.lng, cluster.lat])
+          .setPopup(popup)
+          .addTo(m);
+
+        markersRef.current.push(marker);
+      });
+    };
+
+    // If the map style is already loaded, render immediately.
+    // Otherwise wait for the load event (fires once per map instance).
+    if (m.loaded()) {
+      renderMarkers();
+    } else {
+      m.once("load", renderMarkers);
+    }
+
+    // Cleanup: remove markers if component unmounts or clusters changes again
+    return () => {
+      markersRef.current.forEach(mk => mk.remove());
+      markersRef.current = [];
+    };
+  }, [clusters]);
+
+  return (
+    <div className="absolute inset-0 z-0">
+      <div ref={mapContainer} className="w-full h-full" />
+
+      {/* Legend */}
+      <div className="absolute top-4 right-4 z-10 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-2xl p-4 shadow-2xl text-xs min-w-[190px]">
+        <p className="text-zinc-300 font-semibold mb-3 flex items-center gap-2">
+          <Layers size={14} /> Incident Type
+        </p>
+        {Object.entries(INCIDENT_COLORS).filter(([k]) => k !== "Unknown" && k !== "Inundation").map(([type, color]) => (
+          <div key={type} className="flex items-center gap-2 mb-1.5">
+            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: color }} />
+            <span className="text-zinc-400">{type}</span>
+          </div>
+        ))}
+        <hr className="border-zinc-700 my-3" />
+        <p className="text-zinc-300 font-semibold mb-2">Cluster Size</p>
+        {([[1, 14], [5, 22], [20, 32]] as [number, number][]).map(([n, r]) => (
+          <div key={n} className="flex items-center gap-2 mb-1.5">
+            <span
+              className="rounded-full shrink-0 bg-zinc-500"
+              style={{ width: r, height: r, minWidth: r }}
+            />
+            <span className="text-zinc-400">{n === 1 ? "1 report" : n === 5 ? "≈5 reports" : "20+ reports"}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* No data notice */}
+      {clusters.length === 0 && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="bg-zinc-900/80 border border-zinc-700 rounded-2xl px-6 py-4 text-center">
+            <MapPin size={32} className="text-zinc-600 mx-auto mb-2" />
+            <p className="text-zinc-400 text-sm">No cluster data yet.</p>
+            <p className="text-zinc-600 text-xs mt-1">Submit reports to see the map populate.</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+
+function buildPopupHTML(p: any): string {
+  const narrativeColor =
+    p.correlation_narrative?.includes("strong") ? "#10b981" :
+    p.correlation_narrative?.includes("Moderate") ? "#f59e0b" : "#f87171";
+
+  const confColor = p.avg_confidence_score >= 75 ? "#10b981" :
+                    p.avg_confidence_score >= 45 ? "#f59e0b" : "#f87171";
+
+  const confBar = Math.round(p.avg_confidence_score ?? 0);
+
+  return `
+    <div style="font-family: 'Inter', sans-serif; color: #e4e4e7; padding: 2px;">
+      <div style="margin-bottom:10px;">
+        <div style="font-size:15px; font-weight:700; color:#fff; margin-bottom:2px;">
+          ${p.village}, ${p.district}
+        </div>
+        <div style="font-size:11px; color:#71717a;">GIS Cluster Summary</div>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+        <span style="background:#1c1c27; border:1px solid #3f3f46; border-radius:6px; padding:3px 8px; font-size:11px; color:#a1a1aa;">
+          📋 ${p.report_count} report${p.report_count !== 1 ? "s" : ""}
+        </span>
+        <span style="background:${p.color}22; border:1px solid ${p.color}55; border-radius:6px; padding:3px 8px; font-size:11px; color:${p.color};">
+          ${p.dominant_incident_type}
+        </span>
+      </div>
+
+      <div style="margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; font-size:11px; color:#a1a1aa; margin-bottom:4px;">
+          <span>Avg AI Confidence</span>
+          <span style="color:${confColor}; font-weight:700;">${confBar}%</span>
+        </div>
+        <div style="height:5px; background:#27272a; border-radius:99px; overflow:hidden;">
+          <div style="height:100%; width:${confBar}%; background:${confColor}; border-radius:99px; transition:width 0.6s;"></div>
+        </div>
+      </div>
+
+      <div style="background:#18181b; border-radius:10px; padding:10px; margin-bottom:10px; border:1px solid #27272a;">
+        <div style="font-size:11px; color:#71717a; margin-bottom:6px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">Weather Data</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; font-size:11px;">
+          <span style="color:#a1a1aa;">🌧 Rainfall</span>
+          <span style="color:#e4e4e7; text-align:right;">${p.rainfall_mm != null ? p.rainfall_mm.toFixed(1) + "mm" : "—"}</span>
+          <span style="color:#a1a1aa;">🌡 Max Temp</span>
+          <span style="color:#e4e4e7; text-align:right;">${p.max_temperature != null ? p.max_temperature.toFixed(1) + "°C" : "—"}</span>
+          <span style="color:#a1a1aa;">💨 Wind</span>
+          <span style="color:#e4e4e7; text-align:right;">${p.wind_speed_kmh != null ? p.wind_speed_kmh.toFixed(1) + " km/h" : "—"}</span>
+          <span style="color:#a1a1aa;">📊 Anomaly</span>
+          <span style="color:#e4e4e7; text-align:right;">${p.anomaly_score != null ? p.anomaly_score.toFixed(0) + "%" : "—"}</span>
+        </div>
+      </div>
+
+      <div style="background:#18181b; border-radius:10px; padding:10px; border:1px solid ${narrativeColor}44;">
+        <div style="font-size:10px; color:${narrativeColor}; font-weight:700; margin-bottom:4px; text-transform:uppercase; letter-spacing:0.05em;">Weather Causality</div>
+        <div style="font-size:11px; color:#d4d4d8; line-height:1.5;">${p.correlation_narrative}</div>
+      </div>
+    </div>
+  `;
 }

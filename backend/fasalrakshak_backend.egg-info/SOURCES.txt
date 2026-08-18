@@ -22,6 +22,7 @@ app/models/weather_event.py
 app/schemas/__init__.py
 app/schemas/auth.py
 app/schemas/common.py
+app/schemas/geo.py
 app/schemas/report.py
 app/services/__init__.py
 app/services/auth_service.py

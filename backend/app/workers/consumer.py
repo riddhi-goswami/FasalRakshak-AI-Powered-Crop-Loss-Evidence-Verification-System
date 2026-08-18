@@ -65,7 +65,11 @@ async def run_consumer(consumer_name: str = "worker-1") -> None:
     Long-running Redis Stream consumer.
     Launched as a background task by the FastAPI lifespan.
     """
-    redis: aioredis.Redis = aioredis.from_url(settings.redis_url, decode_responses=False)
+    redis: aioredis.Redis = aioredis.from_url(
+        settings.redis_url, 
+        decode_responses=False,
+        socket_timeout=None
+    )
     await _ensure_consumer_group(redis)
 
     logger.info("Redis Stream consumer '%s' started on stream '%s'",

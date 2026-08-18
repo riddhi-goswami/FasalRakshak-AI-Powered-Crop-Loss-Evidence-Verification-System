@@ -16,6 +16,7 @@ Pipeline (per the sequence diagram in ARCHITECTURE.md):
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -25,10 +26,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.ai_assessment import AIAssessment
 from app.models.anomaly_flag import AnomalyFlag
+from app.models.case_history import CaseHistory
 from app.models.evidence import Evidence
 from app.models.loss_report import LossReport
 from app.models.weather_event import WeatherEvent
 from app.services import cv_service, scoring_service, weather_service
+
+log = logging.getLogger(__name__)
+
+# Maps each canonical incident_type to its CV model coverage level.
+# The MobileNetV3-Small model has 9 classes: Wheat/Rice/Cotton × Healthy/Flood/Pest variants.
+# Types marked False have NO dedicated trained class — the model will predict the nearest pixel
+# match, which is unreliable. Officials see a cv_mismatch_warning anomaly flag in these cases.
+_CV_COVERAGE: dict[str, bool] = {
+    "Flood":         True,   # Wheat_Submerged, Rice_Inundated
+    "Pest Outbreak": True,   # Rice_Blight, Cotton_Boll_Rot (partial)
+    "Drought":       False,  # No trained class
+    "Hail":          False,  # No trained class (Cotton_Defoliated is a stretch)
+    "Fire":          False,  # No trained class
+    "Frost":         False,  # No trained class
+    "Cyclone":       False,  # No trained class
+    "Landslide":     False,  # No trained class
+}
+
 
 
 def _fetch_image_from_minio(object_name: str) -> bytes:
@@ -149,13 +169,75 @@ async def run_ai_pipeline(
             score=0.0,
         ))
 
+    # Warn when the CV model has no trained class for the reported incident_type.
+    # The model still produces a prediction (nearest pixel match) but it is unreliable.
+    # Officials should weight the weather correlation score more heavily in these cases.
+    if not _CV_COVERAGE.get(loss_report.incident_type, True):
+        flags.append(AnomalyFlag(
+            loss_report_id=loss_report.id,
+            flag_type="cv_mismatch_warning",
+            severity="warning",
+            reason=(
+                f"The CV model (MobileNetV3-Small, 9 classes: Wheat/Rice/Cotton damage variants) "
+                f"has no trained class for incident type '{loss_report.incident_type}'. "
+                f"CV prediction '{cv_result.damage_type}' is the nearest pixel match and may be "
+                f"unreliable. Weight weather correlation score more heavily for this report."
+            ),
+            score=cv_result.vision_confidence,
+        ))
+        log.warning(
+            "CV model mismatch: incident_type='%s' has no trained class. "
+            "CV predicted '%s' (confidence=%.2f) — unreliable for this type.",
+            loss_report.incident_type, cv_result.damage_type, cv_result.vision_confidence,
+        )
+
     for flag in flags:
         db.add(flag)
 
-    # ── 10. Update LossReport ────────────────────────────────────────────────
+    # ── 10. AI Auto-Judgment ─────────────────────────────────────────────────
     has_critical = any(f.severity == "critical" for f in flags)
     loss_report.confidence_score = score.composite_score
     loss_report.priority = scoring_service.derive_priority(score.composite_score, has_critical)
-    loss_report.status = "under_review"
+
+    verdict = scoring_service.auto_verdict(score.composite_score, has_critical)
+    loss_report.status = verdict
+
+    log.info(
+        "AI auto-verdict for report %s: status=%s  score=%.1f  critical_flags=%s",
+        loss_report.id, verdict, score.composite_score, has_critical,
+    )
+
+    # Build a human-readable reason for the audit trail
+    if verdict == "auto_approved":
+        reason = (
+            f"AI auto-approved. Composite confidence score {score.composite_score:.1f}/100 "
+            f"exceeds approval threshold (75). No critical fraud flags detected."
+        )
+    elif verdict == "auto_rejected":
+        if has_critical:
+            reason = (
+                "AI auto-rejected due to critical anomaly flag (possible duplicate/fraudulent image). "
+                f"Composite score: {score.composite_score:.1f}/100."
+            )
+        else:
+            reason = (
+                f"AI auto-rejected. Composite confidence score {score.composite_score:.1f}/100 "
+                "is below the minimum acceptance threshold (45)."
+            )
+    else:  # under_review
+        reason = (
+            f"AI confidence score {score.composite_score:.1f}/100 falls in the uncertain range "
+            "(45–74). Escalated to official for manual review."
+        )
+
+    # Write audit entry to case history
+    case_entry = CaseHistory(
+        loss_report_id=loss_report.id,
+        changed_by=None,          # system action — no human user
+        old_status="submitted",
+        new_status=verdict,
+        remarks=reason,
+    )
+    db.add(case_entry)
 
     await db.commit()

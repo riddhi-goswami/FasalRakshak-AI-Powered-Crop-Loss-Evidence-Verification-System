@@ -77,3 +77,27 @@
     @apply bg-black/60 backdrop-blur-2xl border border-white/5;
   }
 }
+
+/* ── MapLibre popup dark-mode skin ────────────────────────────────────────── */
+.fasal-popup .maplibregl-popup-content {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  color: #e4e4e7;
+}
+.fasal-popup .maplibregl-popup-tip {
+  border-top-color: #0f172a;
+  border-bottom-color: #0f172a;
+}
+.fasal-popup .maplibregl-popup-close-button {
+  color: #71717a;
+  font-size: 18px;
+  right: 8px;
+  top: 6px;
+}
+.fasal-popup .maplibregl-popup-close-button:hover {
+  color: #f8fafc;
+  background: transparent;
+}

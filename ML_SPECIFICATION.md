@@ -26,3 +26,13 @@ Where:
 * $V$: Computer Vision Damage Classification Confidence (0–100).
 * $W$: Weather Event Correlation Score (0–100) comparing rainfall/wind against reported loss date.
 * $A$: Integrity Score (100 if clean, 0 if duplicate/spoofed flag).
+
+---
+
+## 4. AI Auto-Judgment Thresholds
+The AI pipeline evaluates the composite confidence score and critical anomaly flags to make automated decisions:
+* **Auto-Reject (`auto_rejected`)**: If any critical anomaly flag (e.g., duplicate image) is present, OR if the composite score is **< 45**.
+* **Auto-Approve (`auto_approved`)**: If no critical flags exist AND the composite score is **≥ 75**.
+* **Human Review (`under_review`)**: If no critical flags exist AND the composite score is between **45 and 74**, the claim is escalated to an official.
+
+All auto-judged decisions are recorded in `case_history` by the "System" and remain fully overridable by officials.

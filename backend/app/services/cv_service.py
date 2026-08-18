@@ -189,8 +189,8 @@ async def find_duplicate(
         """
         SELECT id FROM evidence
         WHERE hash_embedding IS NOT NULL
-          AND (hash_embedding <-> :vec) <= :threshold
-        ORDER BY (hash_embedding <-> :vec)
+          AND (hash_embedding <-> CAST(:vec AS vector)) <= :threshold
+        ORDER BY (hash_embedding <-> CAST(:vec AS vector))
         LIMIT 1
         """
     ).bindparams(vec=vector_literal, threshold=L2_THRESHOLD)
