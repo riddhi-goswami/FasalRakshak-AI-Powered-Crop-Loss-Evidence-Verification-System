@@ -14,6 +14,7 @@ erDiagram
     loss_reports ||--o{ weather_events : correlates
     loss_reports ||--o{ anomaly_flags : flags
     loss_reports ||--o{ case_history : tracks
+    village_contacts ||--o{ farms : includes
 
     users {
         uuid id PK
@@ -116,6 +117,16 @@ erDiagram
         text remarks
         timestamptz timestamp
     }
+
+    village_contacts {
+        uuid id PK
+        string village
+        string district
+        string state
+        string pradhan_name
+        string pradhan_phone
+        timestamptz created_at
+    }
 ```
 
 ---
@@ -174,7 +185,7 @@ CREATE TABLE loss_reports (
     reported_time TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     description TEXT,
     location GEOMETRY(Point, 4326) NOT NULL,
-    status VARCHAR(30) DEFAULT 'submitted' CHECK (status IN ('submitted', 'under_review', 'verified', 'rejected', 'more_info_required')),
+    status VARCHAR(30) DEFAULT 'submitted' CHECK (status IN ('pending_farmer_confirmation', 'submitted', 'under_review', 'verified', 'rejected', 'more_info_required')),
     priority VARCHAR(20) DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'critical')),
     confidence_score NUMERIC(5,2) DEFAULT 0.00,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
@@ -243,5 +254,17 @@ CREATE TABLE case_history (
     changed_by UUID REFERENCES users(id),
     remarks TEXT,
     timestamp TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 10. Village Contacts Table (Phase 7)
+CREATE TABLE village_contacts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    village VARCHAR(100) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NOT NULL,
+    pradhan_name VARCHAR(100) NOT NULL,
+    pradhan_phone VARCHAR(20) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(village, district, state)
 );
 ```

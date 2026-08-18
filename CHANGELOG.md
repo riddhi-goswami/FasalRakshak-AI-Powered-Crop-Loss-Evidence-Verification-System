@@ -1,5 +1,21 @@
 # CHANGELOG: FasalRakshak
 
+## [1.1.0-phase5-auth] - 2026-08-18
+
+### Added
+- Completed Phase 5.1 (Password & Token Foundations): Implemented bcrypt password hashing, short-lived JWT access tokens, and securely hashed refresh tokens with full issuance/refresh/revocation lifecycle.
+- Completed Phase 5.2 (Role Separation & Admin-Gated Accounts): Restricted public registration strictly to farmers. Built secure, admin-gated endpoint (`POST /api/auth/admin/users`) for creating official and admin accounts.
+- Completed Phase 5.3 (Brute-Force Protection): Implemented Redis-backed Rate Limiter blocking excessive failed logins based on IP + Phone combinations.
+- Completed Phase 5.4 (Hardening Audit): Enforced Pydantic validation on all routes, validated file upload schemas/types, ensuring no raw SQL execution exists.
+- Completed Phase 5.5 (Auth Audit Logging): Added `audit_service.py` tracking login success/failures and account creations.
+
+### Planned
+- Added Phase 5 (Secure Identity & Access Hardening), Phase 6 (Proactive Weather-Triggered Claim Drafting), and Phase 7 (PMFBY Handoff & Village Pradhan Notification) to the project roadmap and documentation.
+- Specified new architectural components: Weather-Monitoring Job, Certificate Generation Service, PMFBY Export, and Identity Hardening.
+- Added `pending_farmer_confirmation` status and `village_contacts` schema to database design.
+- Drafted new API endpoint specs for official registration, certificate export, and batch compilation.
+- Added granular sub-part breakdowns (5.1-5.5, 6.1-6.4, 7.1-7.4) for Phases 5, 6, and 7 to the roadmap and tasks to support parallel and incremental development.
+
 ## [1.0.0-foundation] - 2026-08-15
 
 ### Added

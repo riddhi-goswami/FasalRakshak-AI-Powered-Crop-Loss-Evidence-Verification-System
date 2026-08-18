@@ -37,3 +37,96 @@
 - [ ] End-to-end integration test (Farmer report submission -> AI processing -> Official review workflow).
 - [ ] Generate realistic sample data (farms, weather events, crop damage images).
 - [ ] Final SIH pitch walkthrough & live verification test.
+
+---
+
+## Phase 5: Secure Identity & Access Hardening
+- [ ] Rebuild auth as a proper database-backed, role-separated identity system.
+- [ ] Restrict Official (HQ) accounts to admin-created or invite-gated only (not self-registerable via public endpoint; Farmer accounts remain self-registerable).
+- [ ] Implement password hashing via Argon2/bcrypt.
+- [ ] Implement short-lived access tokens + refresh tokens, with JWT secret from `.env` only.
+- [ ] Implement token revocation on logout.
+- [ ] Add Redis-backed rate limiting on `/auth/login` and `/auth/register`.
+- [ ] Perform full input validation and SQL-injection audit across all endpoints.
+- [ ] Harden file upload validation (type, size, content).
+- [ ] Restrict CORS to explicit allowed origins.
+- [ ] Extend `case_history` audit pattern to log auth events (logins, failed attempts, role changes).
+- [ ] **5.1 — Password & Token Foundations**
+  - [ ] Argon2/bcrypt password hashing on register/login.
+  - [ ] Short-lived access tokens (15-30 min) + refresh token issuance and refresh endpoint.
+  - [ ] JWT secret loaded from `.env`, never hardcoded.
+  - [ ] Done when: register → login → refresh token cycle works end-to-end, verified with real requests.
+- [ ] **5.2 — Role Separation & Admin-Gated Official Accounts**
+  - [ ] Public `/auth/register` locked to farmer role only.
+  - [ ] Admin-only endpoint or invite-code mechanism for creating official accounts.
+  - [ ] Server-side role checks as middleware/dependency on all official-only routes.
+  - [ ] Done when: public registration as "official" is rejected; an admin-created official account can log in and access official-only routes.
+- [ ] **5.3 — Brute-Force Protection & Token Revocation**
+  - [ ] Redis-backed rate limiting on `/auth/login` and `/auth/register`.
+  - [ ] Logout with token revocation (blocklist or equivalent).
+  - [ ] Done when: rapid repeated login attempts get rate-limited; a logged-out token is rejected on next use.
+- [ ] **5.4 — Input/Injection/Upload Hardening Audit**
+  - [ ] Audit every endpoint for Pydantic validation coverage.
+  - [ ] Confirm no raw SQL string interpolation anywhere.
+  - [ ] Confirm file upload validation (type/size/content).
+  - [ ] CORS restricted to explicit allowed origins.
+  - [ ] Done when: a full endpoint validation report is produced and any gap found is fixed and re-verified.
+- [ ] **5.5 — Auth Audit Logging**
+  - [ ] Extend `case_history` pattern (or add a parallel `auth_audit_log`) for login successes, failures, and role changes.
+  - [ ] Done when: failed and successful logins both produce real, queryable log entries.
+
+---
+
+## Phase 6: Proactive Weather-Triggered Claim Drafting
+- [ ] Create scheduled/background job monitoring Open-Meteo for severe weather events across regions with registered farms.
+- [ ] Define and document thresholds for what counts as a triggering event.
+- [ ] Implement PostGIS spatial query to identify farms within the affected area when a severe event is detected.
+- [ ] Add new claim status: `pending_farmer_confirmation` — a draft claim pre-filled with farm location/likely incident type/date.
+- [ ] Implement in-app farmer notification of a pending draft claim requiring their confirmation.
+- [ ] Ensure farmers complete the existing GPS-verification + photo-upload flow to convert a draft into a `submitted` claim (no auto-conversion).
+- [ ] **6.1 — Weather Monitoring Job (Detection Only)**
+  - [ ] Scheduled/background job polling Open-Meteo for severe weather signals across regions with registered farms.
+  - [ ] Defined, documented thresholds for a triggering event.
+  - [ ] No claim creation yet — detection and logging only.
+  - [ ] Done when: the job correctly detects and logs a real severe-weather event using live Open-Meteo data.
+- [ ] **6.2 — Affected-Area Farm Matching**
+  - [ ] PostGIS spatial query to find farms within a detected event's affected radius.
+  - [ ] Still no claim creation — matching and logging only.
+  - [ ] Done when: given a test event, the correct set of farms within the affected radius is returned and verified.
+- [ ] **6.3 — Draft Claim Creation**
+  - [ ] New `pending_farmer_confirmation` status added to the claim status schema.
+  - [ ] Draft claims created for matched farms — no photo evidence, pre-filled with location/likely incident type/date.
+  - [ ] Draft claims explicitly excluded from all official-facing dashboard queries.
+  - [ ] Done when: a draft claim exists with correct status and does not appear on the Official Dashboard.
+- [ ] **6.4 — Farmer Notification & Confirmation Flow**
+  - [ ] "Pending Confirmation" section added to Farmer PWA's "My Claims" view.
+  - [ ] Existing GPS+photo submission flow wired to accept a draft claim ID and convert it to a real `submitted` claim on completion.
+  - [ ] Done when: a test draft claim appears in the farmer's UI and converts correctly to `submitted` after GPS+photo completion, then appears on the Official Dashboard.
+
+---
+
+## Phase 7: PMFBY Handoff & Village Pradhan Notification
+- [ ] Add village/local-administrative-unit and Pradhan (village head) contact data to the schema if not already present.
+- [ ] Generate a "Verification Certificate" (structured JSON, optionally PDF) on official claim verification, detailing claim ID, farmer details, crop/incident type, AI confidence breakdown, evidence reference, weather correlation summary, official's decision/remarks, and timestamp.
+- [ ] Create endpoint for an official to export/download a verification certificate for a claim.
+- [ ] Build batch compilation mechanism for newly-verified claims, structured for PMFBY office handoff (data export only, no payment action).
+- [ ] Generate Pradhan notification record when a farmer's claim is added to a verified batch, enabling the Pradhan to flag missing farmers.
+- [ ] **7.1 — Schema: Village & Pradhan Contact Data**
+  - [ ] `village_contacts` table (or equivalent fields): village name, district, Pradhan name, Pradhan contact info.
+  - [ ] Farms/reports linked to their village.
+  - [ ] Seeded with realistic test data.
+  - [ ] Done when: the table exists, is populated, and a report correctly joins to its village's Pradhan contact.
+- [ ] **7.2 — Verification Certificate Generation**
+  - [ ] On official claim verification, generate a structured JSON record (claim ID, farmer details, crop/incident type, AI confidence breakdown, evidence reference, weather correlation, official's decision + remarks, timestamp).
+  - [ ] `GET /api/reports/{id}/certificate` endpoint added.
+  - [ ] Done when: verifying a test claim produces a real certificate with real data, retrievable via the endpoint.
+- [ ] **7.3 — Batch Compilation for PMFBY Handoff**
+  - [ ] Endpoint/job compiling newly-verified claims into a batch dataset structured for PMFBY office handoff — data export only, no payment/disbursement logic.
+  - [ ] Done when: a test batch compilation produces a correct dataset of verified claims.
+- [ ] **7.4 — Pradhan Notification Record**
+  - [ ] Notification record generated and associated with the correct village's Pradhan when a farmer's claim is added to a verified batch — in-app/DB record only, no real SMS/email integration in this phase.
+  - [ ] Done when: a test batch compilation produces a correctly-associated Pradhan notification record.
+
+---
+
+> **Note on AI Auto-Judgment:** The auto-judgment thresholds (auto-approve ≥80-85% confidence with no anomaly flags, auto-reject ≤30-40% confidence or critical anomaly flag, middle band requires human review) are an existing, intentional design decision established in Phase 2. They apply to these phases as well and do not require duplicate implementation.

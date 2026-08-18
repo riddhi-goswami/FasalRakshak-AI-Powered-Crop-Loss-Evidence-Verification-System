@@ -86,3 +86,48 @@
   }
 }
 ```
+
+---
+
+### 4. `POST /api/auth/register-official` (Planned — Phase 5)
+* **Description**: Creates a new Official (HQ) account. Admin-only endpoint.
+* **Authentication**: Bearer Token (Role: `admin`).
+* **Request Body**:
+```json
+{
+  "name": "Suresh Gupta",
+  "phone": "+91 9988776655",
+  "role": "official"
+}
+```
+* **Response `201 Created`**:
+```json
+{
+  "status": "success",
+  "message": "Official account created successfully."
+}
+```
+
+---
+
+### 5. `GET /api/reports/{report_id}/certificate` (Planned — Phase 7)
+* **Description**: Generates and exports a Verification Certificate (JSON/PDF) for a verified claim.
+* **Authentication**: Bearer Token (Role: `official` or `admin`).
+* **Response `200 OK` (application/pdf or application/json)**: Returns the structured Verification Certificate containing claim ID, farmer details, AI breakdown, weather summary, and official remarks.
+
+---
+
+### 6. `POST /api/reports/batch-export` (Planned — Phase 7)
+* **Description**: Compiles a batch of newly-verified claims structured for PMFBY office handoff (data export only) and triggers Pradhan notification generation.
+* **Authentication**: Bearer Token (Role: `admin`).
+* **Request Body**:
+```json
+{
+  "state": "Haryana",
+  "district": "Karnal",
+  "date_range": { "start": "2026-08-01", "end": "2026-08-15" }
+}
+```
+* **Response `200 OK`**: Returns compiled dataset URL and logs Pradhan notification trigger.
+
+*(Note: Endpoints for farmer claim status conversion from `pending_farmer_confirmation` to `submitted` will mirror the existing `POST /api/reports/submit` flow but operate as an update, planned for Phase 6.)*
