@@ -13,11 +13,13 @@ from app.db.session import Base, engine
 from app.models import (  # noqa: F401
     ai_assessment,
     anomaly_flag,
+    auth_audit_log,  # NEW — Phase 5.5
     case_history,
     crop,
     evidence,
     farm,
     loss_report,
+    refresh_token,  # NEW — Phase 5.1
     user,
     weather_event,
 )

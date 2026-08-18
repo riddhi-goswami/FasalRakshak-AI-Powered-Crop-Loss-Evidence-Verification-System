@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.api import auth, reports
 from app.config import settings
 from app.db.init_db import init_db
+from app.middleware import GlobalRateLimitMiddleware
 from app.services.storage_service import ensure_bucket_exists
 from app.workers.consumer import run_consumer
 
@@ -64,6 +65,10 @@ app = FastAPI(
     redoc_url="/redoc",
     lifespan=lifespan,
 )
+
+# ── Rate limiting (5.3.5) — added BEFORE CORS so CORS ends up outermost and
+# still wraps 429 responses with the right headers. ─────────────────────────
+app.add_middleware(GlobalRateLimitMiddleware)
 
 # ── CORS — allow Next.js frontend (dev + prod) ───────────────────────────────
 app.add_middleware(

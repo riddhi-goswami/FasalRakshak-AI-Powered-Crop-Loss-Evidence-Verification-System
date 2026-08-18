@@ -2,16 +2,19 @@
 Authentication service — JWT creation and bcrypt password hashing.
 Per SECURITY.md: JWT tokens, bcrypt for passwords, role-based access.
 """
+import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.user import User
+from app.models.refresh_token import RefreshToken
 
 import bcrypt
 
@@ -41,6 +44,64 @@ def create_access_token(user_id: uuid.UUID, role: str, name: str) -> str:
 def decode_token(token: str) -> dict:
     """Raises JWTError if token is invalid or expired."""
     return jwt.decode(token, settings.app_secret_key, algorithms=[settings.app_algorithm])
+
+
+def _hash_refresh_token(raw_token: str) -> str:
+    """SHA-256 hash of the raw refresh token, for storage/lookup. Not reversible."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+async def create_refresh_token(db: AsyncSession, user_id: uuid.UUID) -> str:
+    raw_token = secrets.token_urlsafe(48)
+    token_hash = _hash_refresh_token(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)
+
+    record = RefreshToken(
+        user_id=user_id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+        revoked=False,
+    )
+    db.add(record)
+    await db.commit()
+    return raw_token
+
+
+async def verify_and_get_refresh_token(db: AsyncSession, raw_token: str) -> RefreshToken | None:
+    token_hash = _hash_refresh_token(raw_token)
+    result = await db.execute(
+        select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+    )
+    record = result.scalar_one_or_none()
+
+    if record is None:
+        return None
+    if record.revoked:
+        return None
+    if record.expires_at < datetime.now(UTC):
+        return None
+
+    return record
+
+
+async def revoke_refresh_token(db: AsyncSession, raw_token: str) -> bool:
+    token_hash = _hash_refresh_token(raw_token)
+    result = await db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == token_hash)
+        .values(revoked=True)
+    )
+    await db.commit()
+    return result.rowcount > 0
+
+
+async def revoke_all_refresh_tokens_for_user(db: AsyncSession, user_id: uuid.UUID) -> None:
+    await db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked == False)  # noqa: E712
+        .values(revoked=True)
+    )
+    await db.commit()
 
 
 async def get_user_by_phone(db: AsyncSession, phone: str) -> User | None:

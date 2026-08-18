@@ -8,11 +8,14 @@ PATCH /api/reports/{report_id}/status — Official updates claim status (officia
 """
 from __future__ import annotations
 
+import io
+import logging
 import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from geoalchemy2.shape import from_shape
+from PIL import Image, UnidentifiedImageError
 from shapely.geometry import Point
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +43,7 @@ from app.services.storage_service import generate_presigned_get_url, upload_byte
 from app.workers.consumer import publish_ai_event
 
 router = APIRouter(prefix="/reports", tags=["Loss Reports"])
+log = logging.getLogger(__name__)
 
 VALID_STATUSES = {"verified", "rejected", "more_info_required", "under_review"}
 
@@ -108,7 +112,11 @@ def _build_report_out(report: LossReport, farmer: User, farm: Farm, crop: Crop) 
         try:
             image_url = generate_presigned_get_url(obj_name)
         except Exception:
-            image_url = report.evidence[0].file_url
+            # 5.4.5: don't leak the raw internal MinIO object URL to the client —
+            # log it server-side and return None so the frontend can handle a
+            # missing image gracefully instead of receiving an internal path.
+            log.exception("Failed to generate presigned URL for evidence on report %s", report.id)
+            image_url = None
 
     return LossReportOut(
         id=report.id,
@@ -292,21 +300,22 @@ async def get_my_reports(
 
 @router.post("/submit", response_model=StandardResponse[ReportSubmitResponse], status_code=201)
 async def submit_loss_report(
-    crop_type: str = Form(...),
+    crop_type: str = Form(..., max_length=100),
     incident_type: str = Form(...),
-    village: str = Form(...),
-    district: str = Form(...),
-    state: str = Form(...),
+    village: str = Form(..., max_length=100),
+    district: str = Form(..., max_length=100),
+    state: str = Form(..., max_length=100),
     lat: float = Form(...),
     lng: float = Form(...),
     incident_time: str = Form(...),   # ISO-8601 string
-    description: str = Form(""),
+    description: str = Form("", max_length=1000),
     file: UploadFile = File(...),
     current_user: User = Depends(require_role("farmer")),
     db: AsyncSession = Depends(get_db),
 ):
     """POST /api/reports/submit — Farmer submits a new loss report with evidence image."""
-    # ── Validate file type ───────────────────────────────────────────────────
+    # ── Validate declared content-type (cheap first check, client-controlled —
+    # NOT trusted alone, see magic-byte check below) ─────────────────────────
     if file.content_type not in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -381,7 +390,42 @@ async def submit_loss_report(
     await db.flush()   # get loss_report.id before commit
 
     # ── Upload image to MinIO ────────────────────────────────────────────────
-    image_bytes = await file.read()
+    # 5.4.3: read in bounded chunks so an oversized upload can't be fully
+    # loaded into memory before we notice — abort as soon as the cap is hit.
+    max_size = settings.max_upload_size_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)  # 1 MB at a time
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_size:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Evidence file exceeds the {max_size // (1024 * 1024)} MB limit.",
+            )
+        chunks.append(chunk)
+    image_bytes = b"".join(chunks)
+
+    if not image_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Evidence file is empty.",
+        )
+
+    # 5.4.3: the declared content-type header is client-supplied and trivially
+    # spoofable — actually decode the bytes to confirm this is a real image,
+    # not just something labelled image/jpeg.
+    try:
+        probe = Image.open(io.BytesIO(image_bytes))
+        probe.verify()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Evidence file is not a valid image.",
+        )
+
     object_name = f"evidence/{loss_report.id}/{uuid.uuid4().hex}.jpg"
     upload_bytes(object_name, image_bytes, content_type=file.content_type or "image/jpeg")
 
@@ -412,7 +456,7 @@ async def submit_loss_report(
 async def update_report_status(
     report_id: uuid.UUID,
     new_status: str = Form(..., alias="status"),
-    remarks: str | None = Form(None),
+    remarks: str | None = Form(None, max_length=1000),
     current_user: User = Depends(require_role("official", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
